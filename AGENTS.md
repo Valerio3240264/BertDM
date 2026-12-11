@@ -9,6 +9,7 @@ logic in Python modules and use the same preprocessing for training and inferenc
   and the public `DecisionPipeline` interface.
 - `bertdm/_vendor/`: inspected NeoBERT source and portable packed SwiGLU. Preserve
   attribution and record upstream-source changes in `NOTICE.md`.
+- `InferBertDM/`: optional single-GPU Triton inference for saved decision bundles.
 - `examples/`: executable training and inference entry points.
 - `tests/`: offline tiny-model tests; CUDA checks skip when unavailable.
 - `docs/`: architecture, data provenance, and recorded validation results.
@@ -26,8 +27,10 @@ logic in Python modules and use the same preprocessing for training and inferenc
 - Shared context/question tokens read only their shared group. Each choice reads
   the shared group and itself. Enforce this in every head and layer with additive
   `0/-inf` bias: rows are queries, columns are keys.
-- Force math SDPA and reject packing. Real queries cannot read padding; padded
-  query rows must remain numerically safe and their hidden states must be zeroed.
+- Force math SDPA in the PyTorch model. The separate InferBertDM engine implements
+  the same masked attention in Triton. Both paths reject packing. Real queries
+  cannot read padding. Padded query rows must remain numerically safe and their
+  hidden states must be zeroed.
 - Preserve pretrained per-head QKV layout, RoPE, normalization, residuals, and
   internal FFNs. Fail on missing/incompatible encoder weights. Remote checkpoints
   require immutable commit revisions.

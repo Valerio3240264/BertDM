@@ -12,6 +12,12 @@ os.environ.setdefault("HF_HOME", str(
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 
+def pytest_addoption(parser):
+  default_bundle = Path(__file__).resolve().parents[1] / "trained_models" / "bertdm-v1"
+  parser.addoption("--trained-bundle", nargs="?", type=Path, const=default_bundle, metavar="PATH",
+                   help="Run trained GPU parity using PATH, or trained_models/bertdm-v1 if omitted.")
+
+
 @pytest.fixture
 def tokenizer(tmp_path):
   vocab = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "alpha", "beta", "gamma", "delta",

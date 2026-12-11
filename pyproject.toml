@@ -17,9 +17,10 @@ dependencies = [
 [project.optional-dependencies]
 data = ["pyarrow>=15,<27"]
 test = ["pytest>=8", "pyarrow>=15,<27"]
+inference = ["triton>=3.1"]
 
 [tool.setuptools.packages.find]
-include = ["bertdm*"]
+include = ["bertdm*", "InferBertDM*"]
 
 [tool.setuptools.package-data]
 "bertdm._vendor" = ["LICENSE*", "NOTICE.md"]

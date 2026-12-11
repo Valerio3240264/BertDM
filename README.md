@@ -31,6 +31,12 @@ see [notebook validation](docs/notebook-validation.md) for executed checks and l
 installed CUDA PyTorch wheel. Reusable training logic is in
 `bertdm/training.py` and `bertdm/training_data.py`.
 
+Use [tune_alphanli_social_iqa.ipynb](tune_alphanli_social_iqa.ipynb) to continue
+from `trained_models/bertdm-v1` on αNLI (ART) and Social IQa. It loads the full
+saved encoder, head, and tokenizer, starts a new optimizer, and evaluates the
+two official development splits separately. See [data provenance](docs/data.md)
+for the pinned files and label mapping.
+
 For multiple allocated GPUs, set `CFG["distributed"]["num_processes"] = 2`
 (or `"auto"`) in the notebook. It launches one DDP worker per GPU. The global
 effective batch is `GPUs × micro_batch_size × gradient_accumulation`; use
@@ -110,6 +116,73 @@ Or run `python examples/infer.py --bundle /kaggle/working/decision`. Bundles inc
 all encoder/head weights, both configs, and tokenizer, and reload offline with
 this package installed. Optimizer/RNG state is separate. Use autocast for mixed
 precision while keeping weights/RoPE buffers in fp32. New heads need fine-tuning.
+
+### Triton inference with InferBertDM
+
+`InferBertDM` runs the saved decision model on one NVIDIA GPU. All numerical
+forward operations use local Triton kernels, including matrix multiplication,
+RMSNorm, RoPE, choice-isolated attention, SwiGLU, pooling, and scoring. It uses
+the same tokenizer, context budget, sequential positions, and choice ordering as
+training. The PyTorch pipeline above provides the math SDPA reference.
+
+In a Linux CUDA environment with a GPU supported by the installed Triton
+release, install the engine with `python -m pip install -e ".[inference]"`.
+See [Triton platform compatibility](https://github.com/triton-lang/triton#compatibility).
+Use the local checkpoint directory containing `config.json`,
+`model.safetensors`, and `tokenizer/`. The training run's `best.json` identifies
+the selected directory relative to the run folder.
+
+```python
+from InferBertDM import EngineConfig, InferenceEngine, check_resources
+
+bundle = "/kaggle/working/decision"
+config = EngineConfig(device="cuda:0", dtype="float32", memory_reserve_bytes=256 * 1024**2)
+report = check_resources(bundle, config, batch_size=4, sequence_length=256, max_choices=4)
+print(report.fit, report.max_input_tokens, report.estimated_peak_bytes)
+
+engine = InferenceEngine.from_pretrained(bundle, config)
+examples = [{
+    "context": "Mira left her umbrella at home. It rained on her walk.",
+    "question": "Why did Mira get wet?",
+    "choices": ["She walked in the rain.", "She stayed indoors."],
+}]
+print(engine.can_fit_batch([engine.encode(example) for example in examples]))
+result = engine.predict(examples)
+print(result["probabilities"], result["predictions"])
+```
+
+`check_resources` reads tensor shapes from the bundle before loading weights
+on the GPU. It counts weights in the selected dtype and the RoPE table in FP32,
+then estimates peak workspace for the requested padded batch. The attention
+score buffer takes `4 * batch_size * heads * padded_length**2` bytes and is reused
+for probabilities. `max_input_tokens` is the maximum estimated **per-example**
+encoded length at the specified batch size and choice count, capped by the saved
+decision limit. Estimates depend on current free memory, reclaimable allocator
+cache, and the configured reserve. The default weight and activation dtype is
+`float32`. `float16` and `bfloat16` are also available on compatible hardware.
+
+`predict` splits oversized batches between examples. If one example cannot
+fit, the error includes its index and encoded length. Returned CPU tensors
+preserve input order. `logits`, `probabilities`, and `valid_choice_mask` have
+shape `[examples, largest_choice_count]`, with invalid logits set to `-inf`
+and invalid probabilities to zero. `predictions` holds one zero-based index per
+example.
+
+To check a local trained bundle, place the complete export in
+`trained_models/bertdm-v1/` and run:
+
+```bash
+python -m pytest -q -s tests/test_inferbertdm.py::test_local_trained_bundle_parity --trained-bundle
+python examples/benchmark_inference.py
+```
+
+For a different directory, use `--trained-bundle=PATH` with pytest and
+`--bundle PATH` with the benchmark, or set `BERTDM_TRAINED_BUNDLE` for both.
+The test checks mixed-length inputs, choice masks, logits, probabilities,
+predictions and padding invariance. The benchmark compares the PyTorch and
+Triton prediction APIs on the same GPU in FP32, using identical text and CPU
+outputs. Set `--batch-sizes`, `--lengths`, `--warmup`, or `--repeats` to
+change the workload. See the [local results and trained export diagnosis](docs/inference-validation.md).
 
 ## Checks and limitations
 

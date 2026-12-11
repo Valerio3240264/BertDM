@@ -4,6 +4,7 @@ __pycache__/
 *.egg-info/
 .upstream-inspection/
 .cache/
+trained_models/
 data/
 outputs/
 dist/

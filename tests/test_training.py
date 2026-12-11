@@ -11,6 +11,7 @@ from bertdm import DecisionPipeline
 from bertdm.training import Trainer, TrainConfig, evaluate, resolve_checkpoint, seed_everything, smoke_test
 from bertdm.training_data import (check_split_paths, compact_example, epoch_plan, materialize_example,
                                   permute_choices, prepare_split, training_batch)
+from bertdm.training_run import _pipeline
 
 
 def training_inputs(pipeline, examples):
@@ -26,6 +27,21 @@ def small_config(**kwargs):
   return TrainConfig(epochs=2, micro_batch_size=2, gradient_accumulation=2, samples_per_epoch=9,
                      warmup_ratio=0.2, precision="fp32", save_every_updates=100,
                      log_every_updates=100, **kwargs)
+
+
+def test_saved_bundle_initializes_encoder_and_trained_head(pipeline, examples, tmp_path):
+  with torch.no_grad():
+    pipeline.model.head.out.weight.fill_(0.42)
+  bundle = tmp_path / "bertdm-v1"
+  pipeline.save_pretrained(bundle)
+  assert not (bundle / "training_state.pt").exists()
+  restored = _pipeline({"initial_bundle": str(bundle), "output_dir": str(tmp_path / "run"),
+                        "allow_downloads": False})
+  assert restored.model.config == pipeline.model.config
+  for key, tensor in pipeline.model.state_dict().items():
+    torch.testing.assert_close(restored.model.state_dict()[key], tensor, rtol=0, atol=0)
+  torch.testing.assert_close(restored.predict(examples)["logits"], pipeline.predict(examples)["logits"],
+                             rtol=0, atol=0)
 
 
 def test_choice_shuffle_preserves_full_blocks_and_label(pipeline, examples):

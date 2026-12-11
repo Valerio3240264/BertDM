@@ -7,7 +7,7 @@ import torch
 
 from .config import DecisionConfig
 from .distributed import initialize_distributed, finish_distributed
-from .download import download_cosmos, download_wikihop
+from .download import DATASET_DOWNLOADERS
 from .pipeline import DecisionPipeline
 from .training import (TrainConfig, Trainer, seed_everything, resolve_precision, smoke_test,
                        resolve_checkpoint, evaluate, _atomic_json)
@@ -26,13 +26,16 @@ def _paths(config):
 def _pipeline(config, *, cached_only=False):
   if config.get("resume_from"):
     pipeline = DecisionPipeline.from_pretrained(resolve_checkpoint(config["resume_from"]))
-    requested = DecisionConfig(**config["model"])
-    for key in ("revision", "max_length", "head_width", "dropout", "context_truncation"):
-      if getattr(pipeline.model.config, key) != getattr(requested, key):
-        raise ValueError(f"Resume model setting changed: {key}")
+    if "model" in config:
+      requested = DecisionConfig(**config["model"])
+      for key in ("revision", "max_length", "head_width", "dropout", "context_truncation"):
+        if getattr(pipeline.model.config, key) != getattr(requested, key):
+          raise ValueError(f"Resume model setting changed: {key}")
     return pipeline
   if (Path(config["output_dir"]) / "latest.json").exists():
     raise ValueError("Output contains a previous run; set resume_from or choose a fresh output_dir")
+  if config.get("initial_bundle"):
+    return DecisionPipeline.from_pretrained(config["initial_bundle"])
   return DecisionPipeline.from_checkpoint(
       DecisionConfig(**config["model"]),
       local_files_only=cached_only or not config.get("allow_downloads", True),
@@ -42,12 +45,12 @@ def _pipeline(config, *, cached_only=False):
 def _sources(config, output):
   sources = {}
   for name, paths in config["datasets"].items():
-    if name not in ("cosmos", "wikihop") or set(paths) != {"train", "validation"}:
-      raise ValueError("Expected cosmos/wikihop with explicit train/validation keys")
+    if name not in DATASET_DOWNLOADERS or set(paths) != {"train", "validation"}:
+      raise ValueError(f"Expected a supported dataset with train/validation keys: {name}")
     if paths["train"] is None and paths["validation"] is None:
       if not config.get("allow_downloads", True):
         raise ValueError(f"Supply local official split paths for offline {name}")
-      downloader = download_cosmos if name == "cosmos" else download_wikihop
+      downloader = DATASET_DOWNLOADERS[name]
       sources[name] = {split: str(path) for split, path in downloader(output / "data" / name).items()}
     elif paths["train"] is None or paths["validation"] is None:
       raise ValueError(f"Supply both split paths for {name}")

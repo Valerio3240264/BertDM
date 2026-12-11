@@ -18,6 +18,10 @@ COSMOS_REVISION = "b6eb99cca4e2a51dd28a9a6f562534872d851639"
 COSMOS_BASE = f"https://raw.githubusercontent.com/wilburOne/cosmosqa/{COSMOS_REVISION}/data"
 WIKIHOP_REVISION = "a6842a0767a929f86efd2aa1d7a18f4a6d954266"
 WIKIHOP_BASE = f"https://huggingface.co/datasets/community-datasets/qangaroo/resolve/{WIKIHOP_REVISION}/wikihop"
+ALPHANLI_REVISION = "df6c96ba77462a86dc1cf530c12a69da47ea42e7"
+ALPHANLI_BASE = f"https://huggingface.co/datasets/allenai/art/resolve/{ALPHANLI_REVISION}/anli"
+SOCIAL_IQA_REVISION = "f96e243fd5228e9431b13b9f3bba849a8ec1d013"
+SOCIAL_IQA_BASE = f"https://huggingface.co/datasets/allenai/social_i_qa/resolve/{SOCIAL_IQA_REVISION}/data"
 
 
 def sha256(path):
@@ -77,6 +81,37 @@ def download_wikihop(directory):
   return _manifest(directory, "wikihop", paths, WIKIHOP_BASE)
 
 
+def _download_pinned_parquet(directory, dataset, base, hashes):
+  directory = Path(directory)
+  paths = {}
+  for split, expected in hashes.items():
+    paths[split] = download_file(f"{base}/{split}-00000-of-00001.parquet",
+                                 directory / f"{split}.parquet", expected_sha256=expected)
+  return _manifest(directory, dataset, paths, base)
+
+
+def download_alphanli(directory):
+  """Download the original ART train/dev as converted by the dataset maintainers."""
+  return _download_pinned_parquet(directory, "alphanli", ALPHANLI_BASE, {
+      "train": "5ed3125b054c0918b77e84e5babb0cc41d3636093b7ba66e135017a564c129c8",
+      "validation": "466c1f53fe13a20101d612a5b7d837ec5b5101bf7a0f8c64e32ea0277b754f61",
+  })
+
+
+def download_social_iqa(directory):
+  """Download the original Social IQa train/dev with labels joined by row."""
+  return _download_pinned_parquet(directory, "social_iqa", SOCIAL_IQA_BASE, {
+      "train": "31a8b873707e730997789ef49708016fedd44614de95e523a2983c7cdf4d9922",
+      "validation": "b9409c77fe87b26917ccde7e79c83afd30544a6f4e59b62ac740980ddd8a119e",
+  })
+
+
+DATASET_DOWNLOADERS = {
+    "cosmos": download_cosmos, "wikihop": download_wikihop,
+    "alphanli": download_alphanli, "social_iqa": download_social_iqa,
+}
+
+
 def prepare_wikihop(archive, directory, *, expected_sha256=None):
   """Use local QAngaroo v1.1 ZIP or an explicit HTTPS archive URL.
 
@@ -110,23 +145,21 @@ def prepare_wikihop(archive, directory, *, expected_sha256=None):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("dataset", choices=["cosmos", "wikihop"])
+  parser.add_argument("dataset", choices=DATASET_DOWNLOADERS)
   parser.add_argument("--output", type=Path, required=True)
   parser.add_argument(
       "--archive", help="WikiHop: local QAngaroo ZIP or HTTPS URL")
   parser.add_argument(
       "--sha256", help="Optional expected WikiHop archive hash")
   args = parser.parse_args()
-  if args.dataset == "cosmos":
-    paths = download_cosmos(args.output)
+  if args.archive:
+    if args.dataset != "wikihop":
+      parser.error("--archive is only supported for WikiHop")
+    paths = prepare_wikihop(args.archive, args.output, expected_sha256=args.sha256)
   else:
-    if args.archive:
-      paths = prepare_wikihop(args.archive, args.output,
-                              expected_sha256=args.sha256)
-    else:
-      if args.sha256:
-        parser.error("--sha256 requires --archive")
-      paths = download_wikihop(args.output)
+    if args.sha256:
+      parser.error("--sha256 requires --archive")
+    paths = DATASET_DOWNLOADERS[args.dataset](args.output)
   print(json.dumps({k: str(v) for k, v in paths.items()}, indent=2))
 
 

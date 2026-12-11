@@ -11,6 +11,8 @@ Training/validation rows need labels; direct inference can omit `label`.
 ```bash
 python -m bertdm.download cosmos --output /kaggle/working/data/cosmos
 python -m bertdm.download wikihop --output /kaggle/working/data/wikihop
+python -m bertdm.download alphanli --output /kaggle/working/data/alphanli
+python -m bertdm.download social_iqa --output /kaggle/working/data/social_iqa
 ```
 
 Cosmos uses the authors' raw
@@ -43,6 +45,32 @@ source datasets' licenses, including QAngaroo's CC BY-SA 3.0 attribution.
 Download helpers write manifests with source URLs/revisions and per-split SHA256
 hashes. Use them to stage files as Kaggle Datasets for Internet-disabled sessions.
 Arbitrary supplied local files remain the caller's provenance responsibility.
+
+## αNLI and Social IQa continuation
+
+The [continuation notebook](../tune_alphanli_social_iqa.ipynb) starts from a
+saved DecisionPipeline bundle. The download helpers write `train.parquet`,
+`validation.parquet`, and `manifest.json` in each dataset directory. The pinned
+Parquet conversions preserve the publishers' train/dev splits.
+
+| Dataset | Pinned files | Train | Validation (dev) |
+|---|---|---:|---:|
+| αNLI (ART) | [allenai/art at `df6c96b`](https://huggingface.co/datasets/allenai/art/tree/df6c96ba77462a86dc1cf530c12a69da47ea42e7/anli) | 169,654 | 1,532 |
+| Social IQa | [allenai/social_i_qa at `f96e243`](https://huggingface.co/datasets/allenai/social_i_qa/tree/f96e243fd5228e9431b13b9f3bba849a8ec1d013/data) | 33,410 | 1,954 |
+
+| Dataset | Train SHA256 | Validation SHA256 |
+|---|---|---|
+| αNLI | `5ed3125b054c0918b77e84e5babb0cc41d3636093b7ba66e135017a564c129c8` | `466c1f53fe13a20101d612a5b7d837ec5b5101bf7a0f8c64e32ea0277b754f61` |
+| Social IQa | `31a8b873707e730997789ef49708016fedd44614de95e523a2983c7cdf4d9922` | `b9409c77fe87b26917ccde7e79c83afd30544a6f4e59b62ac740980ddd8a119e` |
+
+`load_splits("alphanli", ...)` expects the Parquet fields `observation_1`,
+`observation_2`, `hypothesis_1`, `hypothesis_2`, and `label`. The two
+observations form the shared context, and a fixed question asks what most
+plausibly happened between them. `load_splits("social_iqa", ...)` uses the
+original `context`, `question`, `answerA` through `answerC`, and `label`.
+Both readers convert one-based labels to zero-based indices and retain
+repeated choice text in its original slots. Equivalent local records must
+include their labels in the same row.
 
 ## Local formats
 

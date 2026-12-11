@@ -11,7 +11,7 @@ import numpy as np
 import tokenizers
 import transformers
 
-from .data import ExampleError, normalize_cosmos, normalize_wikihop, read_records
+from .data import DATASET_NORMALIZERS, ExampleError, read_records
 from .download import sha256
 
 
@@ -89,8 +89,8 @@ def prepare_split(pipeline, dataset, split, source, cache_dir, *, read_cache_dir
   including tokenizer bytes, revision, source content, settings and preprocessing code.
   Read-only cache roots can be supplied from /kaggle/input.
   """
-  if dataset not in ("cosmos", "wikihop") or split not in ("train", "validation"):
-    raise ValueError("Expected cosmos/wikihop and train/validation")
+  if dataset not in DATASET_NORMALIZERS or split not in ("train", "validation"):
+    raise ValueError(f"Unsupported training dataset or split: {dataset}/{split}")
   identity = preprocessing_identity(pipeline, source, dataset, split)
   key = digest_json(identity)
   for root in (*read_cache_dirs, cache_dir):
@@ -106,7 +106,7 @@ def prepare_split(pipeline, dataset, split, source, cache_dir, *, read_cache_dir
       return rows, dict(manifest["summary"], cache_key=key, cache_dir=str(folder), cache_hit=True)
   folder = Path(cache_dir) / key
   folder.mkdir(parents=True, exist_ok=True)
-  normalize = {"cosmos": normalize_cosmos, "wikihop": normalize_wikihop}[dataset]
+  normalize = DATASET_NORMALIZERS[dataset]
   rows, rejections = [], []
   total = 0
   for index, raw in enumerate(read_records(source)):

@@ -45,6 +45,32 @@ def test_wikihop_support_and_candidate_order(tmp_path):
         normalize_wikihop(dict(row, supports=[""]))
 
 
+@pytest.mark.parametrize(("dataset", "row", "choices"), [
+    ("alphanli", {"observation_1": "first", "observation_2": "later",
+                  "hypothesis_1": "z", "hypothesis_2": "a", "label": 2}, ["z", "a"]),
+    ("social_iqa", {"context": "story", "question": "why?", "answerA": "z",
+                     "answerB": "a", "answerC": "a", "label": "3"}, ["z", "a", "a"]),
+])
+def test_commonsense_native_splits_preserve_slots_and_convert_labels(tmp_path, dataset, row, choices):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    train, dev = tmp_path / "train.parquet", tmp_path / "validation.parquet"
+    first_label = type(row["label"])(1)
+    pq.write_table(pa.Table.from_pylist([row, dict(row, label=first_label)]), train)
+    pq.write_table(pa.Table.from_pylist([dict(row, label=first_label)]), dev)
+    splits = load_splits(dataset, train_file=train, validation_file=dev)
+    assert [example["label"] for example in splits["train"]] == [len(choices) - 1, 0]
+    assert [example["label"] for example in splits["validation"]] == [0]
+    assert all(example["choices"] == choices for example in splits["train"])
+    context = "First observation: first\nLater observation: later" if dataset == "alphanli" else "story"
+    assert splits["train"][0]["context"] == context
+
+    pq.write_table(pa.Table.from_pylist([dict(row, label=type(row["label"])(0))]), dev)
+    with pytest.raises(ExampleError, match=f"{dataset}/validation.*record 0.*one-based"):
+        load_splits(dataset, train_file=train, validation_file=dev)
+
+
 @pytest.mark.parametrize("update", [
     {"context": " "}, {"question": None}, {"choices": "abc"}, {"choices": ["a"]},
     {"choices": ["a", ""]}, {"label": -1}, {"label": 2},

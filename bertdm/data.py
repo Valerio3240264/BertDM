@@ -68,6 +68,49 @@ def normalize_wikihop(row):
                            "choices": list(candidates), "label": candidates.index(answer)})
 
 
+def _zero_based_label(value, count):
+  message = f"label must be a one-based integer from 1 through {count}"
+  if isinstance(value, str):
+    try:
+      value = int(value)
+    except ValueError as exc:
+      raise ExampleError(message) from exc
+  if isinstance(value, bool) or not isinstance(value, Integral) or not 1 <= value <= count:
+    raise ExampleError(message)
+  return int(value) - 1
+
+
+def normalize_alphanli(row):
+  """Use both ordered ART observations and the two original hypothesis slots."""
+  if not isinstance(row, Mapping):
+    raise ExampleError("example must be an object")
+  first = _text(row.get("observation_1"), "observation_1")
+  later = _text(row.get("observation_2"), "observation_2")
+  return validate_example({
+      "context": f"First observation: {first}\nLater observation: {later}",
+      "question": "What most plausibly happened between these two observations?",
+      "choices": [row.get("hypothesis_1"), row.get("hypothesis_2")],
+      "label": _zero_based_label(row.get("label"), 2),
+  })
+
+
+def normalize_social_iqa(row):
+  """Keep the A, B, C answer order and convert the one-based release label."""
+  if not isinstance(row, Mapping):
+    raise ExampleError("example must be an object")
+  return validate_example({
+      "context": row.get("context"), "question": row.get("question"),
+      "choices": [row.get("answerA"), row.get("answerB"), row.get("answerC")],
+      "label": _zero_based_label(row.get("label"), 3),
+  })
+
+
+DATASET_NORMALIZERS = {
+    "cosmos": normalize_cosmos, "wikihop": normalize_wikihop,
+    "alphanli": normalize_alphanli, "social_iqa": normalize_social_iqa,
+}
+
+
 def read_records(path):
   """Read CSV, JSON arrays, JSONL or native Parquet. No dataset scripts."""
   path = Path(path)
@@ -102,8 +145,7 @@ def read_records(path):
 
 def load_splits(dataset, *, train_file, validation_file):
   """Normalize each official split separately; never shuffle/repartition here."""
-  normalizers = {"cosmos": normalize_cosmos, "wikihop": normalize_wikihop,
-                 "normalized": validate_example}
+  normalizers = {**DATASET_NORMALIZERS, "normalized": validate_example}
   if dataset not in normalizers:
     raise ValueError(f"Unknown dataset {dataset!r}")
   if Path(train_file).resolve() == Path(validation_file).resolve():
